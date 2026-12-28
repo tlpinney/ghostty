@@ -382,6 +382,13 @@ pub const Smooth = struct {
         return std.math.clamp(std.math.clamp(self.acc, 0, 0.999) + app, 0, 0.999);
     }
 
+    /// The part of `offsetRows` that comes from scrolling, which the app
+    /// can't know about, as opposed to the shift it set itself.
+    pub fn scrollRows(self: Smooth) f32 {
+        const app: f32 = if (self.shift) |sh| @as(f32, @floatFromInt(sh[1])) / 1000 else 0;
+        return self.offsetRows() - app;
+    }
+
     /// The horizontal offset to render, in columns, or null when the
     /// region has no overscan column.
     pub fn offsetCols(self: Smooth) ?f32 {
@@ -417,6 +424,15 @@ pub fn applySmooth(self: *State, cmd: Smooth.Command) void {
             }
         },
     }
+}
+
+/// How many rows scrolling has shifted up the content displayed at viewport
+/// cell (x, y), zero outside of any region. Caller must hold the mutex.
+pub fn scrollShiftAt(self: *State, x: usize, y: usize) f32 {
+    const s = self.smoothAt(x, y) orelse return 0;
+    // The overscan row isn't displayed in place.
+    if (y == s.bottom) return 0;
+    return s.scrollRows();
 }
 
 /// The smooth scroll region containing viewport cell (x, y), if any.
@@ -590,4 +606,20 @@ test "smooth: hit snapshot mirrors displayed offsets" {
     try testing.expectEqual(@as(u16, 10), r.bottom);
     try testing.expectApproxEqAbs(@as(f32, 0.4), r.offset_rows, 0.0001);
     try testing.expectEqual(@as(?Hit.HitRegion, null), hit.regions[1]);
+}
+
+test "smooth: scroll shift leaves out the app-set shift" {
+    const testing = std.testing;
+    var state: State = .{ .mutex = undefined, .terminal = undefined };
+    state.applySmooth(try Smooth.parse("1;2;10;0;39;0;50;0;250"));
+    try testing.expectEqual(@as(f32, 0), state.scrollShiftAt(5, 3));
+
+    state.smoothAt(5, 3).?.acc = 0.5;
+    try testing.expectApproxEqAbs(@as(f32, 0.5), state.scrollShiftAt(5, 3), 0.0001);
+    try testing.expectEqual(@as(f32, 0), state.scrollShiftAt(5, 10)); // overscan
+    try testing.expectEqual(@as(f32, 0), state.scrollShiftAt(40, 3)); // outside
+
+    // Only what is displayed counts: the total stays below one row.
+    state.smoothAt(5, 3).?.acc = 3;
+    try testing.expectApproxEqAbs(@as(f32, 0.749), state.scrollShiftAt(5, 3), 0.0001);
 }

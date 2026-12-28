@@ -3957,6 +3957,19 @@ fn mouseReport(
         break :opts opts;
     };
 
+    // Smooth scroll: the app doesn't know how far we've shifted its region
+    // for a partial row, so report the cell displayed under the pointer.
+    // Wheel events keep the real position so that they always go to the
+    // region being scrolled, never to whatever is on its overscan row.
+    const y_shift: f32 = switch (button orelse .unknown) {
+        .four, .five, .six, .seven => 0,
+        else => shift: {
+            const cell = self.posToViewportUnshifted(pos.x, pos.y);
+            const rows = self.renderer_state.scrollShiftAt(cell.x, cell.y);
+            break :shift rows * @as(f32, @floatFromInt(self.size.cell.height));
+        },
+    };
+
     var data: termio.Message.WriteReq.Small.Array = undefined;
     var writer: std.Io.Writer = .fixed(&data);
     input.mouse_encode.encode(&writer, .{
@@ -3965,7 +3978,7 @@ fn mouseReport(
         .mods = mods,
         .pos = .{
             .x = pos.x,
-            .y = pos.y,
+            .y = pos.y + y_shift,
         },
     }, encoding_opts) catch |err| switch (err) {
         error.WriteFailed => {

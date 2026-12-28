@@ -5,6 +5,11 @@ set working-directory := ".."
 
 repo := "tlpinney/ghostty"
 
+# Drive a real window of the installed build and check its smooth scrolling.
+# Needs a logged-in macOS desktop and Screen Recording permission.
+test-scroll *args:
+    smooth-scroll/test-scroll.py {{args}}
+
 # Tag the current `smooth` commit and push the tag; CI builds a draft release.
 release tag:
     git fetch origin smooth

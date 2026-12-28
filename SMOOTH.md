@@ -70,6 +70,10 @@ acknowledgement and subtracts those rows from its offset, so the view
 never jumps back while the app catches up. Moves the app makes on its own
 (keyboard, jumps) don't disturb the accumulated offset.
 
+While the region sits between rows, mouse clicks and motion are reported
+at the row displayed under the pointer. Wheel events, and any shift the app
+set itself (below), are not adjusted for.
+
 ### App-set shift (protocol 3)
 
 Content the app moves itself, such as a map being dragged, can also be
@@ -128,6 +132,12 @@ app bundle that a running Ghostty uses: macOS kills the running process
 (Code Signature Invalid) when it pages in code that no longer matches.
 The `xcodebuild` step is run directly because `zig build` can report it as
 failed on Xcode 27 even when it succeeds.
+
+`just -f smooth-scroll/justfile test-scroll` checks the installed build
+automatically: it opens its own window, sends it trackpad-like scrolls, and
+compares wheel events, pointer positions and screenshots. The screenshots
+need Screen Recording permission; without it those checks are skipped and
+the run ends with an error.
 
 Use the trackpad over the text. `s` toggles the region declaration so you
 can compare with normal row scrolling; `q` quits.
