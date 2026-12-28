@@ -7,8 +7,8 @@
 
 Usage: smooth-scroll/test-scroll.py [--app builds/current] [--out DIR]
 
-Launches a private copy of the app, addressed by process id, so other running
-Ghostty windows are left alone. Scrolls are sent with Ghostty's AppleScript
+Launches a temporary copy of the app and checks that it is the one reached
+before sending anything, so other running Ghostty windows are left alone. Scrolls are sent with Ghostty's AppleScript
 `send mouse scroll`, which enters just after macOS delivers trackpad events.
 Keep the pointer off the test window while it runs.
 
@@ -27,6 +27,7 @@ if len(sys.argv) == 3 and sys.argv[1] == "--bridge":
     tty.setraw(0)
     s = socket.socket(socket.AF_UNIX)
     s.connect(sys.argv[2])
+    s.sendall(os.ttyname(0).encode() + b"\n")
     while True:
         for f in select.select([0, s], [], [])[0]:
             data = os.read(0, 65536) if f == 0 else s.recv(65536)
@@ -41,8 +42,11 @@ if len(sys.argv) == 3 and sys.argv[1] == "--bridge":
 import numpy as np
 from PIL import Image
 
+LSREGISTER = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+              "LaunchServices.framework/Support/lsregister")
 JXA = """function run(a) {
   const g = Application(Number(a[0])), t = g.terminals[0];
+  if (t.tty() !== a[2]) throw new Error("reached another Ghostty: " + t.tty());
   for (const [kind, x, y] of JSON.parse(a[1])) {
     if (kind === "pos") g.sendMousePosition({x: x, y: y, to: t});
     else g.sendMouseScroll({x: x, y: y, precision: true, to: t});
@@ -66,9 +70,13 @@ class Term:
         srv.bind(path)
         srv.listen(1)
         srv.settimeout(20)
+        # Apple events meant for a process id go to whichever instance of the
+        # same bundle macOS finds first, so run from a path of our own.
+        self.app = tmp / "Ghostty Smooth Test.app"
+        subprocess.run(["cp", "-cR", app, self.app], check=True)
         self.log = open(out / "ghostty.log", "w")
         self.proc = subprocess.Popen(
-            [app / "Contents/MacOS/ghostty", "--config-default-files=false",
+            [self.app / "Contents/MacOS/ghostty", "--config-default-files=false",
              "--window-save-state=never", "--confirm-close-surface=false",
              "--quit-after-last-window-closed=true", "--auto-update=off",
              "--window-padding-x=0", "--window-padding-y=0",
@@ -78,6 +86,7 @@ class Term:
         try:
             self.sock = srv.accept()[0]
             self.sock.settimeout(10)
+            self.tty = self.sock.recv(1024).decode().strip()
             # The window opens at a default size and is then resized.
             for _ in range(50):
                 size = self.ask("\x1b[16t\x1b[18t",
@@ -102,6 +111,8 @@ class Term:
         except subprocess.TimeoutExpired:
             self.proc.kill()
         self.log.close()
+        # Don't leave the deleted copy registered as an app.
+        subprocess.run([LSREGISTER, "-u", self.app], capture_output=True)
 
     def ask(self, text, pattern):
         """Write to the terminal and wait for a reply; earlier input is dropped."""
@@ -120,7 +131,7 @@ class Term:
         """Send pointer actions and return the SGR mouse reports they caused."""
         self.write("")
         subprocess.run(["osascript", "-l", "JavaScript", "-e", JXA, str(self.proc.pid),
-                        json.dumps(actions)], check=True, capture_output=True, timeout=30)
+                        json.dumps(actions), self.tty], check=True, capture_output=True, timeout=30)
         time.sleep(0.05)
         seen = self.write("")
         return [tuple(map(int, m)) for m in re.findall(rb"\x1b\[<(\d+);(\d+);(\d+)[Mm]", seen)]
@@ -362,6 +373,9 @@ def main():
                 try:
                     fn(t)
                     print(f"ok   {name}")
+                except subprocess.CalledProcessError as e:
+                    print(f"FAIL {name}: {(e.stderr or b'').decode().strip() or e}")
+                    failed += 1
                 except (AssertionError, TimeoutError, subprocess.SubprocessError) as e:
                     print(f"FAIL {name}: {e or type(e).__name__}")
                     failed += 1
