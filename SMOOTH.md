@@ -127,7 +127,10 @@ with its own bundle id (`com.tlpinney.ghostty-smooth`) and a recolored icon
 (`make-icon.py`), so it sits beside the official Ghostty and can be opened
 normally (`open builds/current`, Spotlight, or the Dock). macOS treats it as
 a separate app, so permissions such as Screen Recording are granted to it
-separately; `~/.config/ghostty/config` still applies. Don't rebuild into an
+separately; `~/.config/ghostty/config` still applies. If you have a
+Developer ID certificate, `install.sh` signs with it so that permissions
+carry over to new builds; otherwise it signs ad hoc and macOS asks again for
+each build. Don't rebuild into an
 app bundle that a running Ghostty uses: macOS kills the running process
 (Code Signature Invalid) when it pages in code that no longer matches.
 The `xcodebuild` step is run directly because `zig build` can report it as

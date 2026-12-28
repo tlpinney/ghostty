@@ -32,8 +32,20 @@ plist="$tmp/Contents/Info.plist"
 # The asset catalog icon would win over CFBundleIconFile; use the file.
 /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$plist" 2>/dev/null || true
 smooth-scroll/make-icon.py "$src/Contents/Resources/Ghostty.icns" "$tmp/Contents/Resources/Ghostty.icns"
-codesign --force --deep --sign - "$tmp" >/dev/null 2>&1
-codesign --verify "$tmp"
+# macOS ties permissions to the signature. Ad-hoc signatures differ for every
+# build, so permissions are lost each time; a Developer ID certificate keeps
+# them. Set SMOOTH_SIGN_IDENTITY to choose one, or to "-" for ad hoc.
+identity="${SMOOTH_SIGN_IDENTITY:-$(security find-identity -v -p codesigning |
+  awk '/"Developer ID Application:/ { print $2; exit }')}"
+if [ -z "$identity" ]; then
+  identity=-
+  echo "no Developer ID certificate: signing ad hoc, permissions won't carry over"
+fi
+if ! msg=$(codesign --force --deep --timestamp=none --sign "$identity" "$tmp" 2>&1); then
+  echo "$msg" >&2
+  exit 1
+fi
+codesign --verify --deep --strict "$tmp"
 trash "$dest"
 mv "$tmp" "$dest"
 ln -sfn "$(basename "$dest")" builds/current
